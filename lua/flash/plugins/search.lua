@@ -11,6 +11,8 @@ local M = {}
 M.state = nil
 M.op = false
 M.enabled = true
+---@type string[]
+M._modifier_maps = {}
 
 ---@param enabled? boolean
 function M.toggle(enabled)
@@ -93,6 +95,7 @@ function M.setup()
   vim.api.nvim_create_autocmd("CmdlineLeave", {
     group = group,
     callback = wrap(function()
+      M.clear_modifier_maps()
       M.state:hide()
       M.state = nil
     end),
@@ -103,6 +106,7 @@ function M.setup()
       if State.is_search() and M.enabled then
         M.start()
         M.set_op(vim.fn.mode() == "v")
+        M.setup_modifier_maps()
       end
     end,
   })
@@ -121,6 +125,45 @@ function M.set_op(op)
   if M.op and M.state then
     M.state.opts.search.multi_window = false
   end
+end
+
+--- Set up cmdline keymaps for modifier-gated label jumping.
+function M.setup_modifier_maps()
+  M.clear_modifier_maps()
+  if not M.state or not M.state.opts.label.modifier then
+    return
+  end
+
+  local modifier = M.state.opts.label.modifier
+  -- Normalize: "meta" -> "M", "alt" -> "M", "ctrl" -> "C"
+  local prefix = (modifier == "ctrl") and "C" or "M"
+
+  for i = 0, 25 do
+    local letter = string.char(string.byte("a") + i)
+    local lhs = "<" .. prefix .. "-" .. letter .. ">"
+    M._modifier_maps[#M._modifier_maps + 1] = lhs
+    vim.keymap.set("c", lhs, function()
+      if M.state then
+        local match = M.state:find({ label = letter })
+        if match then
+          if M.state.opts.action then
+            M.state.opts.action(match, M.state)
+          else
+            Jump.jump(match, M.state)
+            Jump.on_jump(M.state)
+          end
+        end
+      end
+    end, { noremap = true })
+  end
+end
+
+--- Remove all modifier keymaps from cmdline mode.
+function M.clear_modifier_maps()
+  for _, lhs in ipairs(M._modifier_maps) do
+    pcall(vim.keymap.del, "c", lhs)
+  end
+  M._modifier_maps = {}
 end
 
 ---@param self Flash.State

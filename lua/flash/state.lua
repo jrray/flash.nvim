@@ -209,6 +209,11 @@ function M:check_jump(pattern)
     return
   end
 
+  -- When modifier is required, plain keystrokes never trigger label jumps
+  if self.opts.label.modifier then
+    return
+  end
+
   if self.opts.search.trigger ~= "" and self.pattern():sub(-1) ~= self.opts.search.trigger then
     return
   end
@@ -390,6 +395,37 @@ function M:step(opts)
   elseif c == Util.CR then
     self:jump()
     return
+  end
+
+  -- Modifier-gated label handling for non-search modes
+  if self.opts.label.modifier then
+    local base, modifier = Util.decode_modifier(c)
+    if Util.modifier_matches(modifier, self.opts.label.modifier) then
+      -- Modifier+key: try to jump to label
+      if self:jump(base) then
+        return
+      end
+      -- Not a valid label, ignore and continue
+      return true
+    end
+    -- Plain key: always extend pattern, never check_jump
+    self.pattern:set(self.pattern:extend(c))
+    self:update({ force = true })
+
+    -- exit if no results and not in regular search mode
+    if #self.results == 0 and not self.pattern:empty() and self.pattern.mode ~= "search" then
+      if self.opts.search.incremental then
+        vim.api.nvim_input(c)
+      end
+      return
+    end
+
+    -- autojump if only one result
+    if #self.results == 1 and self.opts.jump.autojump then
+      self:jump()
+      return
+    end
+    return true
   end
 
   local orig = self.pattern()

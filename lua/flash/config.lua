@@ -94,6 +94,11 @@ local defaults = {
     -- minimum pattern length to show labels
     -- Ignored for custom labelers.
     min_pattern_length = 0,
+    -- Require modifier key to activate jump labels.
+    -- false: no modifier (current behavior)
+    -- "alt"/"meta": Alt+label to jump (recommended for search mode)
+    -- "ctrl": Ctrl+label to jump (conflicts with some cmdline keys)
+    modifier = false, ---@type false|"alt"|"meta"|"ctrl"
     -- Enable this to use rainbow colors to highlight labels
     -- Can be useful for visualizing Treesitter ranges.
     rainbow = {
