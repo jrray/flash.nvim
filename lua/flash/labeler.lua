@@ -50,9 +50,11 @@ function M:reset()
       skip[l] = true
     end
   end
-  if not self.state.opts.search.max_length or #self.state.pattern() < self.state.opts.search.max_length then
-    for _, win in pairs(self.state.wins) do
-      self.labels = self:skip(win, self.labels)
+  if not self.state.opts.label.modifier then
+    if not self.state.opts.search.max_length or #self.state.pattern() < self.state.opts.search.max_length then
+      for _, win in pairs(self.state.wins) do
+        self.labels = self:skip(win, self.labels)
+      end
     end
   end
   for _, m in ipairs(self.state.results) do

@@ -45,6 +45,10 @@ local defaults = {
     -- a jump label can be used. It's NOT recommended to set this,
     -- unless you know what you're doing
     trigger = "",
+    -- When true and pattern has no matches, show labels for
+    -- the longest prefix of the pattern that does match.
+    -- Independent of label.modifier — can be used with or without it.
+    longest_prefix_fallback = false, ---@type boolean
     -- max pattern length. If the pattern length is equal to this
     -- labels will no longer be skipped. When it exceeds this length
     -- it will either end in a jump or terminate the search
@@ -94,6 +98,11 @@ local defaults = {
     -- minimum pattern length to show labels
     -- Ignored for custom labelers.
     min_pattern_length = 0,
+    -- Require modifier key to activate jump labels.
+    -- false: no modifier (current behavior)
+    -- "alt"/"meta": Alt+label to jump (recommended for search mode)
+    -- "ctrl": Ctrl+label to jump (conflicts with some cmdline keys)
+    modifier = false, ---@type false|"alt"|"meta"|"ctrl"
     -- Enable this to use rainbow colors to highlight labels
     -- Can be useful for visualizing Treesitter ranges.
     rainbow = {

@@ -37,6 +37,7 @@ local Util = require("flash.util")
 ---@field rainbow? Flash.Rainbow
 ---@field ns number
 ---@field langmap table<string, string>
+---@field _prefix_pattern string|nil
 local M = {}
 M.__index = M
 
@@ -209,6 +210,11 @@ function M:check_jump(pattern)
     return
   end
 
+  -- When modifier is required, plain keystrokes never trigger label jumps
+  if self.opts.label.modifier then
+    return
+  end
+
   if self.opts.search.trigger ~= "" and self.pattern():sub(-1) ~= self.opts.search.trigger then
     return
   end
@@ -292,6 +298,38 @@ function M:_update()
     end)
   end
 
+  -- Longest-prefix fallback: when no results and option enabled,
+  -- find the longest prefix that has matches and show those instead
+  self._prefix_pattern = nil
+  if #self.results == 0 and self.opts.search.longest_prefix_fallback and not self.pattern:empty() then
+    local prefix = self:_find_longest_prefix()
+    if prefix then
+      self._prefix_pattern = prefix
+      -- Temporarily swap the state's pattern to collect prefix matches
+      local orig_pattern = self.pattern
+      self.pattern = Pattern.new(prefix, self.opts.search.mode, self.opts.search.trigger)
+      -- Clear matchers so they pick up the new pattern
+      local orig_matchers = self.matchers
+      self.matchers = {}
+      self.results = {}
+      local prefix_done = {}
+      for _, win in ipairs(self.wins) do
+        local buf = vim.api.nvim_win_get_buf(win)
+        local m = self:get_matcher(win)
+        for _, match in ipairs(m:get()) do
+          local id = match.pos:id(buf) .. match.end_pos:id(buf)
+          if not prefix_done[id] then
+            prefix_done[id] = true
+            table.insert(self.results, match)
+          end
+        end
+      end
+      -- Restore the original pattern and matchers
+      self.pattern = orig_pattern
+      self.matchers = orig_matchers
+    end
+  end
+
   self:update_target()
   self.labeler(self.results, self)
 
@@ -300,6 +338,33 @@ function M:_update()
   end
 
   Highlight.update(self)
+end
+
+--- Find the longest prefix of the current pattern that has matches.
+---@return string|nil prefix the longest matching prefix, or nil if none
+function M:_find_longest_prefix()
+  local pat = self.pattern()
+  -- Try progressively shorter prefixes
+  for len = #pat - 1, 1, -1 do
+    local prefix = pat:sub(1, len)
+    -- Check if this prefix has any matches using searchpos
+    local has_match = false
+    for _, win in ipairs(self.wins) do
+      vim.api.nvim_win_call(win, function()
+        local ok, pos = pcall(vim.fn.searchpos, prefix, "cnw")
+        if ok and pos[1] ~= 0 then
+          has_match = true
+        end
+      end)
+      if has_match then
+        break
+      end
+    end
+    if has_match then
+      return prefix
+    end
+  end
+  return nil
 end
 
 function M:update_target()
@@ -392,6 +457,39 @@ function M:step(opts)
     return
   end
 
+  -- Modifier-gated label handling for non-search modes
+  if self.opts.label.modifier then
+    local base, modifier = Util.decode_modifier(c)
+    if Util.modifier_matches(modifier, self.opts.label.modifier) then
+      -- Modifier+key: try to jump to label
+      if self:jump(base) then
+        return
+      end
+      -- Not a valid label, ignore and continue
+      return true
+    end
+    -- Plain key: always extend pattern, never check_jump
+    self.pattern:set(self.pattern:extend(c))
+    self:update({ force = true })
+
+    -- exit if no results and not in regular search mode (with prefix fallback check)
+    if #self.results == 0 and not self.pattern:empty() and self.pattern.mode ~= "search" then
+      if not self.opts.search.longest_prefix_fallback or not self._prefix_pattern then
+        if self.opts.search.incremental then
+          vim.api.nvim_input(c)
+        end
+        return
+      end
+    end
+
+    -- autojump if only one result
+    if #self.results == 1 and self.opts.jump.autojump then
+      self:jump()
+      return
+    end
+    return true
+  end
+
   local orig = self.pattern()
 
   -- break if we jumped
@@ -412,10 +510,12 @@ function M:step(opts)
 
   -- exit if no results and not in regular search mode
   if #self.results == 0 and not self.pattern:empty() and self.pattern.mode ~= "search" then
-    if self.opts.search.incremental then
-      vim.api.nvim_input(c)
+    if not self.opts.search.longest_prefix_fallback or not self._prefix_pattern then
+      if self.opts.search.incremental then
+        vim.api.nvim_input(c)
+      end
+      return
     end
-    return
   end
 
   -- autojump if only one result
